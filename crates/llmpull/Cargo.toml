@@ -1,0 +1,21 @@
+[package]
+name = "llmpull"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+async-trait = "0.1.92"
+chrono = { version = "0.4.45", features = ["serde"] }
+clap = { version = "4.6.10", features = ["derive"] }
+futures-util = "0.3.34"
+llmpull-core = { workspace = true }
+llmpull-hfcache = { workspace = true }
+llmpull-lmstudio = { workspace = true }
+llmpull-ollama = { workspace = true }
+ratatui = "0.30.2"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+tokio = { version = "1.54.1", features = ["full"] }
+tokio-util = "0.7.20"
+unicode-width = "0.2.3"

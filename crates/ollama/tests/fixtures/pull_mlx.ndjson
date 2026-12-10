@@ -1,0 +1,10 @@
+{"status":"pulling manifest"}
+{"status":"pulling model","digest":"sha256:model","total":378346995,"completed":3010315}
+{"status":"pulling model","digest":"sha256:model","total":378346995,"completed":3011299}
+{"status":"pulling model","digest":"sha256:model","total":378346995,"completed":3011459}
+{"status":"pulling model","digest":"sha256:model","total":378346995,"completed":3011565}
+{"status":"pulling model","digest":"sha256:model","total":378346995,"completed":378317865}
+{"status":"pulling model","digest":"sha256:model","total":378346995,"completed":378334249}
+{"status":"pulling model","digest":"sha256:model","total":378346995,"completed":378346995}
+{"status":"writing manifest"}
+{"status":"success"}

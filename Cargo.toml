@@ -1,0 +1,18 @@
+[workspace]
+resolver = "3"
+members = ["crates/core", "crates/lmstudio", "crates/ollama", "crates/hfcache", "crates/llmpull"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[workspace.dependencies]
+llmpull-core = { path = "crates/core" }
+llmpull-lmstudio = { path = "crates/lmstudio" }
+llmpull-ollama = { path = "crates/ollama" }
+llmpull-hfcache = { path = "crates/hfcache" }
+
+[profile.release]
+lto = "thin"
+strip = true

@@ -1,0 +1,23 @@
+[package]
+name = "llmpull-ollama"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+async-trait = "0.1.92"
+chrono = "0.4.45"
+futures-util = "0.3.34"
+llmpull-core.workspace = true
+regex = "1.13.2"
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "stream"] }
+rusqlite = "0.43.0"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+tokio = { version = "1.54.1", features = ["sync", "time", "fs", "process", "macros", "rt"] }
+tokio-util = "0.7.20"
+
+[dev-dependencies]
+tempfile = "3.27.0"
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros"] }

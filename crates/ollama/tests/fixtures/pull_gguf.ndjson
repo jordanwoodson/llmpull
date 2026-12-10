@@ -1,0 +1,16 @@
+{"status":"pulling manifest"}
+{"status":"pulling 735af2139dc6","digest":"sha256:735af2139dc652bf01112746474883d79a52fa1c19038265d363e3d42556f7a2","total":291545472,"completed":52894679}
+{"status":"pulling 735af2139dc6","digest":"sha256:735af2139dc652bf01112746474883d79a52fa1c19038265d363e3d42556f7a2","total":291545472,"completed":52894679}
+{"status":"pulling 735af2139dc6","digest":"sha256:735af2139dc652bf01112746474883d79a52fa1c19038265d363e3d42556f7a2","total":291545472,"completed":52894679}
+{"status":"pulling 735af2139dc6","digest":"sha256:735af2139dc652bf01112746474883d79a52fa1c19038265d363e3d42556f7a2","total":291545472,"completed":52894679}
+{"status":"pulling 735af2139dc6","digest":"sha256:735af2139dc652bf01112746474883d79a52fa1c19038265d363e3d42556f7a2","total":291545472,"completed":52894679}
+{"status":"pulling 735af2139dc6","digest":"sha256:735af2139dc652bf01112746474883d79a52fa1c19038265d363e3d42556f7a2","total":291545472,"completed":52964660}
+{"status":"pulling 735af2139dc6","digest":"sha256:735af2139dc652bf01112746474883d79a52fa1c19038265d363e3d42556f7a2","total":291545472,"completed":53372118}
+{"status":"pulling 339e884a40f6","digest":"sha256:339e884a40f6708bc761d367f0c08e448d5bb6f16b3961c340e44e0e4835a004","total":61}
+{"status":"pulling 339e884a40f6","digest":"sha256:339e884a40f6708bc761d367f0c08e448d5bb6f16b3961c340e44e0e4835a004","total":61}
+{"status":"pulling 339e884a40f6","digest":"sha256:339e884a40f6708bc761d367f0c08e448d5bb6f16b3961c340e44e0e4835a004","total":61}
+{"status":"pulling 339e884a40f6","digest":"sha256:339e884a40f6708bc761d367f0c08e448d5bb6f16b3961c340e44e0e4835a004","total":61}
+{"status":"pulling 74156d92caf6","digest":"sha256:74156d92caf6d17ac05e9ad7b3eab0a2123f6bce4150f715ebd92e0c3af6cad1","total":490,"completed":490}
+{"status":"verifying sha256 digest"}
+{"status":"writing manifest"}
+{"status":"success"}

@@ -1,0 +1,62 @@
+{
+ "schemaVersion": 2,
+ "mediaType": "application/vnd.docker.distribution.manifest.v2+json",
+ "config": {
+  "mediaType": "application/vnd.docker.container.image.v1+json",
+  "digest": "sha256:ef79918fd0402f97437d0709e1c7c872de6b9d6821c9de969bbc0b2df10bc551",
+  "size": 203
+ },
+ "layers": [
+  {
+   "mediaType": "application/vnd.ollama.image.tensor",
+   "digest": "sha256:75cbbf43d89b0bd91aa66a9761ff040b65d6f182928a8213fbdf4811b51787ea",
+   "size": 268435576,
+   "from": "embeddinggemma-2:270m-nvfp4-text",
+   "name": "language_model.embed_tokens.weight"
+  },
+  {
+   "mediaType": "application/vnd.ollama.image.tensor",
+   "digest": "sha256:644d0da9c691fe4a8963b810ded487bdf0c3b4c7dea55266e3c5937f0eb87fd3",
+   "size": 786552,
+   "from": "embeddinggemma-2:270m-nvfp4-text",
+   "name": "language_model.embedding_projection.weight"
+  },
+  {
+   "mediaType": "application/vnd.ollama.image.tensor",
+   "digest": "sha256:cf306c9ee91bd7b1048f9594b92c3a00d3091236598d33accb079f4fe3b5ca73",
+   "size": 1144,
+   "from": "embeddinggemma-2:270m-nvfp4-text",
+   "name": "language_model.layers.0.input_layernorm.weight"
+  },
+  {
+   "mediaType": "application/vnd.ollama.image.tensor",
+   "digest": "sha256:2d5538aa77e43406e5e0a20f7f663db2545af7c4fc1697e50d95bcb857f24fa2",
+   "size": 106,
+   "from": "embeddinggemma-2:270m-nvfp4-text",
+   "name": "language_model.layers.0.layer_scalar"
+  },
+  {
+   "mediaType": "application/vnd.ollama.image.json",
+   "digest": "sha256:ce26d5e26e7172d2b8c5b062efedaf255d017108657603189d72971e19d0ccb2",
+   "size": 3191,
+   "from": "embeddinggemma-2:270m-nvfp4-text",
+   "name": "config.json"
+  },
+  {
+   "mediaType": "application/vnd.ollama.image.json",
+   "digest": "sha256:031e56a498d33c349ab489a21885bcfe25b4fcba841149dc99e1e90d4a7c28f5",
+   "size": 1565,
+   "from": "embeddinggemma-2:270m-nvfp4-text",
+   "name": "config_sentence_transformers.json"
+  },
+  {
+   "mediaType": "application/vnd.ollama.image.json",
+   "digest": "sha256:f283be8e5d6ab53e1bc88f7d1f910b8bf38611fefcff5ac58e5af7a91b61397d",
+   "size": 425,
+   "from": "embeddinggemma-2:270m-nvfp4-text",
+   "name": "hf_quant_config.json"
+  }
+ ],
+ "runner": "mlx",
+ "format": "safetensors"
+}
