@@ -28,6 +28,8 @@ pub fn hardware() -> hardware::Hardware {
         wired_limit: 0,
         performance_cores: 8,
         efficiency_cores: 2,
+        gpu: String::new(),
+        vram: 0,
     }
 }
 

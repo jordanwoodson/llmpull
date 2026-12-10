@@ -797,8 +797,12 @@ fn draw_health(frame: &mut Frame, area: Rect, app: &mut App, runtime: Runtime) {
         "the wired limit someone raised (iogpu.wired_limit_mb)"
     } else if hw.metal_budget > 0 {
         "Metal's own limit for one app"
-    } else {
+    } else if hw.vram > 0 {
+        "the graphics card's memory"
+    } else if cfg!(target_os = "macos") {
         "an estimate; Metal couldn't be asked"
+    } else {
+        "an estimate; no graphics card found"
     };
     let pressure = match app.memory.pressure {
         Pressure::Normal => "normal",

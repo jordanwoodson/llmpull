@@ -13,7 +13,9 @@ what it has installed, where it can get more, and its health. The commands look 
 installed, what each offers for a model, in which format and quantization, and whether it fits this Mac's
 memory. One queue downloads for any of them.
 
-macOS on Apple Silicon only.
+Made for macOS on Apple Silicon. Linux is being added: it builds and its tests pass there, and llmpull reads
+that machine's processor, memory and NVIDIA cards, but the rest still assumes a Mac (where Ollama keeps its
+models, opening a folder, the clipboard, the wording).
 
 ## Install
 
@@ -86,7 +88,8 @@ Colour is used only on a terminal, and never when `NO_COLOR` is set.
 - **Deleting is permanent.** `rm`, `d` in the app and every fix of the health check remove files for good,
   after asking. Nothing goes to the Trash.
 - **Does it fit?** The budget is what Metal lets one app use (`recommendedMaxWorkingSetSize`, or
-  `iogpu.wired_limit_mb` when that is raised), not total RAM. LM Studio's verdict is LM Studio's own
+  `iogpu.wired_limit_mb` when that is raised), not total RAM. On Linux it is the memory of the NVIDIA cards
+  together, or three quarters of RAM when there are none. LM Studio's verdict is LM Studio's own
   estimate; the others are size × 1.15 + 0.75 GB.
 - **Stopped downloads** resume in Ollama and the HF cache. LM Studio restarts the file that was in flight.
 - **LM Studio has no delete API**, so llmpull removes the model's files itself and tidies the empty folders.
@@ -119,4 +122,5 @@ cargo run -p llmpull -- --demo    # the app on made-up data
 ```
 
 State (the queue, the sort orders, the tab last open) is in `~/Library/Application Support/llmpull`; cached catalog pages are in
-`~/Library/Caches/llmpull`.
+`~/Library/Caches/llmpull`. On Linux they are `$XDG_STATE_HOME/llmpull` (`~/.local/state/llmpull`) and
+`$XDG_CACHE_HOME/llmpull` (`~/.cache/llmpull`). `$LLMPULL_STATE_DIR` and `$LLMPULL_CACHE_DIR` move either one.

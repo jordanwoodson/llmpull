@@ -1,6 +1,7 @@
 //! Where llmpull keeps its own files: a cache of catalog data that can always
 //! be fetched again, and a little state that can't.
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -15,19 +16,35 @@ pub fn home() -> PathBuf {
     std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"))
 }
 
-/// `~/Library/Caches/llmpull`, or `$LLMPULL_CACHE_DIR`.
+/// `$LLMPULL_CACHE_DIR`, or the system's place for caches: `~/Library/Caches/llmpull`
+/// on a Mac, `$XDG_CACHE_HOME/llmpull` (`~/.cache/llmpull`) elsewhere.
 pub fn cache_dir() -> PathBuf {
     match std::env::var_os("LLMPULL_CACHE_DIR") {
         Some(dir) if !dir.is_empty() => PathBuf::from(dir),
-        _ => home().join("Library/Caches").join(APP),
+        _ => user_dir(cfg!(target_os = "macos"), &home(), "Library/Caches", std::env::var_os("XDG_CACHE_HOME"), ".cache").join(APP),
     }
 }
 
-/// `~/Library/Application Support/llmpull`, or `$LLMPULL_STATE_DIR`.
+/// `$LLMPULL_STATE_DIR`, or the system's place for state: `~/Library/Application Support/llmpull`
+/// on a Mac, `$XDG_STATE_HOME/llmpull` (`~/.local/state/llmpull`) elsewhere.
 pub fn state_dir() -> PathBuf {
     match std::env::var_os("LLMPULL_STATE_DIR") {
         Some(dir) if !dir.is_empty() => PathBuf::from(dir),
-        _ => home().join("Library/Application Support").join(APP),
+        _ => user_dir(cfg!(target_os = "macos"), &home(), "Library/Application Support", std::env::var_os("XDG_STATE_HOME"), ".local/state").join(APP),
+    }
+}
+
+/// One of the user's folders for an app's files. A Mac has the one under
+/// `~/Library` and pays no attention to XDG variables. Elsewhere it is the
+/// variable, which counts only when it holds an absolute path, or else the
+/// folder under home that the variable defaults to.
+fn user_dir(mac: bool, home: &Path, in_library: &str, xdg: Option<OsString>, xdg_default: &str) -> PathBuf {
+    if mac {
+        return home.join(in_library);
+    }
+    match xdg.map(PathBuf::from) {
+        Some(folder) if folder.is_absolute() => folder,
+        _ => home.join(xdg_default),
     }
 }
 
@@ -123,5 +140,18 @@ mod tests {
         cache.remove("a key/with:odd chars");
         assert_eq!(cache.get_stale::<Vec<i32>>("a key/with:odd chars"), None);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn each_system_has_its_own_place_for_an_apps_files() {
+        let home = Path::new("/home/x");
+        let on = |mac: bool, xdg: Option<&str>| user_dir(mac, home, "Library/Caches", xdg.map(OsString::from), ".cache");
+        assert_eq!(on(true, None), PathBuf::from("/home/x/Library/Caches"));
+        assert_eq!(on(true, Some("/elsewhere")), PathBuf::from("/home/x/Library/Caches"));
+        assert_eq!(on(false, None), PathBuf::from("/home/x/.cache"));
+        assert_eq!(on(false, Some("/elsewhere")), PathBuf::from("/elsewhere"));
+        // Not absolute, so not a setting: the specification says to ignore it.
+        assert_eq!(on(false, Some("caches")), PathBuf::from("/home/x/.cache"));
+        assert_eq!(on(false, Some("")), PathBuf::from("/home/x/.cache"));
     }
 }

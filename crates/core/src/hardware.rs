@@ -1,38 +1,57 @@
-//! What this Mac can run: the chip, its unified memory, how much of it Metal
-//! may use, and how hard memory is being pressed right now. Nothing here needs sudo.
+//! What this machine can run: its processor and memory, how much of that a
+//! model may take and still run on the GPU, and how hard memory is being
+//! pressed right now. Nothing here needs sudo.
+//!
+//! A Mac is asked through `sysctl` and Metal (`macos`), Linux through `/proc`
+//! and the NVIDIA driver (`linux`). Anywhere else everything reads as unknown.
 
 use std::ffi::CString;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+// Built for the tests everywhere: what it parses is text, whatever the machine.
+#[cfg(any(target_os = "linux", test))]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Hardware {
-    /// 'Apple M1 Max'
+    /// 'Apple M1 Max', '12th Gen Intel(R) Core(TM) i9-12900KF'
     pub chip: String,
-    /// Unified memory, in bytes.
+    /// Main memory, in bytes: unified on a Mac, apart from the graphics card's elsewhere.
     pub ram: u64,
     /// The most memory Metal recommends one process use for the GPU, which is
     /// what MLX and llama.cpp's Metal backend keep within. Asked of the system,
-    /// not derived from `ram`; 0 when it couldn't be asked.
+    /// not derived from `ram`; 0 when it couldn't be asked, and off a Mac.
     pub metal_budget: u64,
     /// `iogpu.wired_limit_mb` when someone has raised it; 0 for the system default.
     pub wired_limit: u64,
     pub performance_cores: u32,
     pub efficiency_cores: u32,
+    /// The graphics cards that have memory of their own ('NVIDIA GeForce RTX
+    /// 3080 Ti'); empty on a Mac, and when there are none or they couldn't be asked.
+    pub gpu: String,
+    /// The memory of those cards together, in bytes; 0 when `gpu` is empty.
+    pub vram: u64,
 }
 
 impl Hardware {
     pub fn detect() -> Hardware {
-        let ram = sysctl_u64("hw.memsize").unwrap_or(0);
-        let wired_limit = sysctl_u64("iogpu.wired_limit_mb").unwrap_or(0) * 1024 * 1024;
-        Hardware {
-            chip: sysctl_string("machdep.cpu.brand_string").unwrap_or_else(|| "Apple Silicon".into()),
-            ram,
-            metal_budget: metal_working_set().unwrap_or(0),
-            wired_limit,
-            performance_cores: sysctl_u64("hw.perflevel0.physicalcpu").unwrap_or(0) as u32,
-            efficiency_cores: sysctl_u64("hw.perflevel1.physicalcpu").unwrap_or(0) as u32,
+        #[cfg(target_os = "macos")]
+        {
+            macos::hardware()
+        }
+        #[cfg(target_os = "linux")]
+        {
+            linux::hardware()
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+        {
+            Hardware::default()
         }
     }
 
@@ -42,8 +61,12 @@ impl Hardware {
             self.wired_limit
         } else if self.metal_budget > 0 {
             self.metal_budget
+        } else if self.vram > 0 {
+            self.vram
         } else {
-            // Only when Metal couldn't be asked. The real figure is larger on big machines.
+            // Nobody could say: Metal couldn't be asked (the real figure is larger
+            // on big machines), or there is no graphics card to ask about and
+            // models run from main memory.
             self.ram / 4 * 3
         }
     }
@@ -51,20 +74,6 @@ impl Hardware {
     pub fn is_known(&self) -> bool {
         self.ram > 0
     }
-}
-
-/// `MTLDevice.recommendedMaxWorkingSetSize` of the default GPU.
-#[cfg(target_os = "macos")]
-fn metal_working_set() -> Option<u64> {
-    use objc2_metal::{MTLCreateSystemDefaultDevice, MTLDevice};
-    let device = MTLCreateSystemDefaultDevice()?;
-    let bytes = device.recommendedMaxWorkingSetSize();
-    (bytes > 0).then_some(bytes)
-}
-
-#[cfg(not(target_os = "macos"))]
-fn metal_working_set() -> Option<u64> {
-    None
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -88,16 +97,17 @@ pub struct Memory {
 
 impl Memory {
     pub fn now() -> Memory {
-        let (swap_total, swap_used) = swap_usage().unwrap_or((0, 0));
-        Memory {
-            free_percent: sysctl_u64("kern.memorystatus_level").unwrap_or(0).min(100) as u8,
-            pressure: match sysctl_u64("kern.memorystatus_vm_pressure_level") {
-                Some(2) => Pressure::Warning,
-                Some(4) => Pressure::Critical,
-                _ => Pressure::Normal,
-            },
-            swap_used,
-            swap_total,
+        #[cfg(target_os = "macos")]
+        {
+            macos::memory()
+        }
+        #[cfg(target_os = "linux")]
+        {
+            linux::memory()
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+        {
+            Memory::default()
         }
     }
 }
@@ -127,64 +137,39 @@ fn statvfs_free(path: &Path) -> Option<u64> {
     }
     // SAFETY: statvfs succeeded, so it filled the buffer.
     let stats = unsafe { stats.assume_init() };
-    Some(stats.f_bavail as u64 * stats.f_frsize)
+    // The two fields are not the same width on every system.
+    #[allow(clippy::unnecessary_cast)]
+    let free = stats.f_bavail as u64 * stats.f_frsize as u64;
+    Some(free)
 }
 
-fn sysctl_raw(name: &str) -> Option<Vec<u8>> {
-    let c_name = CString::new(name).ok()?;
-    let mut size: libc::size_t = 0;
-    // SAFETY: asking for the size only; null buffers are allowed for that.
-    if unsafe { libc::sysctlbyname(c_name.as_ptr(), std::ptr::null_mut(), &mut size, std::ptr::null_mut(), 0) } != 0 {
-        return None;
-    }
-    let mut buffer = vec![0u8; size];
-    // SAFETY: the buffer is `size` bytes long, as the kernel asked for.
-    if unsafe { libc::sysctlbyname(c_name.as_ptr(), buffer.as_mut_ptr().cast(), &mut size, std::ptr::null_mut(), 0) } != 0 {
-        return None;
-    }
-    buffer.truncate(size);
-    Some(buffer)
-}
-
-fn sysctl_u64(name: &str) -> Option<u64> {
-    let raw = sysctl_raw(name)?;
-    match raw.len() {
-        4 => Some(u32::from_ne_bytes(raw.try_into().ok()?) as u64),
-        8 => Some(u64::from_ne_bytes(raw.try_into().ok()?)),
-        _ => None,
-    }
-}
-
-fn sysctl_string(name: &str) -> Option<String> {
-    let raw = sysctl_raw(name)?;
-    let text = String::from_utf8_lossy(&raw).trim_end_matches('\0').trim().to_string();
-    (!text.is_empty()).then_some(text)
-}
-
-/// (total, used) bytes of swap, from `vm.swapusage`.
-fn swap_usage() -> Option<(u64, u64)> {
-    // struct xsw_usage { u64 total; u64 avail; u64 used; u32 pagesize; bool encrypted; }
-    let raw = sysctl_raw("vm.swapusage")?;
-    if raw.len() < 24 {
-        return None;
-    }
-    let total = u64::from_ne_bytes(raw[0..8].try_into().ok()?);
-    let used = u64::from_ne_bytes(raw[16..24].try_into().ok()?);
-    Some((total, used))
-}
-
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn reads_this_mac() {
-        let hw = Hardware::detect();
-        assert!(hw.ram > 0, "memory size");
-        assert!(!hw.chip.is_empty());
-        assert!(hw.gpu_budget() > 0 && hw.gpu_budget() <= hw.ram);
+    fn the_budget_is_the_first_figure_anyone_gave() {
+        let mac = Hardware { ram: 64 << 30, metal_budget: 52 << 30, ..Hardware::default() };
+        assert_eq!(mac.gpu_budget(), 52 << 30);
+        assert_eq!(Hardware { wired_limit: 60 << 30, ..mac.clone() }.gpu_budget(), 60 << 30);
+
+        let with_a_card = Hardware { ram: 64 << 30, gpu: "NVIDIA GeForce RTX 3080 Ti".into(), vram: 12 << 30, ..Hardware::default() };
+        assert_eq!(with_a_card.gpu_budget(), 12 << 30);
+
+        let without = Hardware { ram: 64 << 30, ..Hardware::default() };
+        assert_eq!(without.gpu_budget(), 48 << 30);
+        assert!(without.is_known() && !Hardware::default().is_known());
+    }
+
+    #[test]
+    fn hardware_saved_before_there_were_graphics_cards_still_reads() {
+        let old = r#"{"chip":"Apple M1 Max","ram":68719476736,"metal_budget":55662788608,"wired_limit":0,"performance_cores":8,"efficiency_cores":2}"#;
+        let hw: Hardware = serde_json::from_str(old).unwrap();
+        assert_eq!((hw.chip.as_str(), hw.gpu.as_str(), hw.vram), ("Apple M1 Max", "", 0));
+    }
+
+    #[test]
+    fn free_space_is_answered_for_the_nearest_folder_that_exists() {
         assert!(disk_free(Path::new("/does/not/exist/yet")) > 0);
-        let memory = Memory::now();
-        assert!(memory.free_percent <= 100);
     }
 }

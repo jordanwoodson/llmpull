@@ -12,9 +12,10 @@ pub fn needed_memory(size_bytes: u64) -> u64 {
     size_bytes + size_bytes * 15 / 100 + 3 * GB / 4
 }
 
-/// How something needing `need` bytes would run on this Mac. Memory is
-/// unified here, so there is no split between GPU and CPU: past the Metal
-/// budget a model still loads, but pages or crowds out everything else.
+/// How something needing `need` bytes would run on this machine. A Mac's
+/// memory is unified, so there is no split between GPU and CPU: past the Metal
+/// budget a model still loads, but pages or crowds out everything else. Past a
+/// graphics card's memory, the rest of a model runs from main memory, slower.
 pub fn judge(need: u64, hw: &Hardware) -> Fit {
     if need == 0 || !hw.is_known() {
         Fit::Unknown
@@ -58,6 +59,14 @@ mod tests {
         assert_eq!(estimate(0, &hw).verdict, Fit::Unknown);
         assert_eq!(estimate(8 * GB, &Hardware::default()).verdict, Fit::Unknown);
         assert!(from_need(10 * GB, &hw).by_runtime);
+    }
+
+    #[test]
+    fn past_a_graphics_cards_memory_is_tight_until_main_memory_runs_out() {
+        let hw = Hardware { chip: "Test".into(), ram: 64 << 30, gpu: "Card".into(), vram: 12 << 30, ..Hardware::default() };
+        assert_eq!(estimate(8 * GB, &hw).verdict, Fit::Full);
+        assert_eq!(estimate(20 * GB, &hw).verdict, Fit::Tight);
+        assert_eq!(estimate(80 * GB, &hw).verdict, Fit::TooBig);
     }
 
     #[test]
