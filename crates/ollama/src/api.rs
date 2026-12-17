@@ -84,7 +84,13 @@ impl Host {
 
     /// What to tell someone who has to get the server going.
     fn unreachable(&self) -> Error {
-        let hint = if self.local { "open the Ollama app or run `ollama serve`" } else { "check $OLLAMA_HOST" };
+        let hint = if !self.local {
+            "check $OLLAMA_HOST"
+        } else if cfg!(target_os = "macos") {
+            "open the Ollama app or run `ollama serve`"
+        } else {
+            "start it with `sudo systemctl start ollama` or run `ollama serve`"
+        };
         Error::Unavailable(format!("Ollama isn't answering at {}: {hint}", self.label))
     }
 }

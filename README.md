@@ -13,9 +13,17 @@ what it has installed, where it can get more, and its health. The commands look 
 installed, what each offers for a model, in which format and quantization, and whether it fits this Mac's
 memory. One queue downloads for any of them.
 
-Made for macOS on Apple Silicon. Linux is being added: it builds and its tests pass there, and llmpull reads
-that machine's processor, memory and NVIDIA cards, but the rest still assumes a Mac (where Ollama keeps its
-models, opening a folder, the clipboard, the wording).
+Made for macOS on Apple Silicon. It runs on Linux as well, with these differences:
+
+- **MLX runs on Apple Silicon only.** MLX builds are still listed, marked "can't run", and are never the
+  pick: for an Ollama tag that comes both ways, that is the GGUF build (`gemma4:12b@llamacpp`).
+- **Ollama as a systemd service.** Its models folder (`OLLAMA_MODELS`) and context length are read from
+  `ollama.service`, since the service's environment is not your shell's. The service runs as its own user,
+  which owns that folder: llmpull lists and downloads as usual, but a health fix that deletes files there is
+  refused, and says so.
+- **No desktop needed.** `o` opens with `xdg-open` when there is a desktop session and names the path or
+  page when there is none. `y` copies with `wl-copy`, `xclip` or `xsel`, or through the terminal itself
+  (OSC 52), which also works over SSH.
 
 ## Install
 

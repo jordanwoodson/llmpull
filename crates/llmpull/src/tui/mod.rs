@@ -1,6 +1,7 @@
 //! The full-screen app.
 
 pub mod app;
+mod desktop;
 mod theme;
 pub mod ui;
 

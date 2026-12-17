@@ -18,7 +18,7 @@ use crate::site::TagRow;
 
 /// The quantization Ollama pulls from a Hugging Face repository when none is named.
 const HF_DEFAULT_QUANT: &str = "Q4_K_M";
-const CLOUD_NOTE: &str = "cloud: runs on Ollama's servers, not on this Mac; pulling stores only a pointer to it";
+const CLOUD_NOTE: &str = "cloud: runs on Ollama's servers, not on this machine; pulling stores only a pointer to it";
 
 /// Tags that resolve to the same digest, under the name people would type.
 #[derive(Clone, Debug, PartialEq)]
@@ -81,7 +81,7 @@ pub fn group_tags(rows: &[TagRow]) -> Vec<TagGroup> {
 /// GGUF it is the files a runner maps.
 fn fit_for(format: Format, weights: u64, hw: &Hardware) -> FitInfo {
     match format {
-        Format::Mlx | Format::Gguf => fit::estimate(weights, hw),
+        Format::Mlx | Format::Gguf => fit::for_format(format, fit::estimate(weights, hw), hw),
         // Nothing of a cloud model is loaded here.
         Format::Other => FitInfo::default(),
     }
@@ -118,6 +118,9 @@ pub fn from_tags(model: &ModelName, groups: &[TagGroup], children: &HashMap<Stri
         if group.row.is_dual() {
             match children.get(&group.row.digest).filter(|found| !found.is_empty()) {
                 Some(found) => {
+                    // Ollama's first choice is MLX, which is no choice at all off a Mac: there the next one is.
+                    let fits: Vec<FitInfo> = found.iter().map(|child| fit_for(child.format, child.weights, hw)).collect();
+                    let chosen = fits.iter().position(|fit| fit.verdict != Fit::Unsupported).unwrap_or(0);
                     for (index, child) in found.iter().enumerate() {
                         // The first is the one Ollama pulls by itself; the others have to be asked for.
                         let runner = child.runner().filter(|_| index > 0);
@@ -133,9 +136,14 @@ pub fn from_tags(model: &ModelName, groups: &[TagGroup], children: &HashMap<Stri
                         };
                         build.quant = Quant::named(label);
                         build.size_bytes = child.size;
-                        build.fit = fit_for(child.format, child.weights, hw);
-                        build.recommended = group.is_default && index == 0;
-                        if let Some(runner) = runner {
+                        build.fit = fits[index].clone();
+                        build.recommended = group.is_default && index == chosen;
+                        if build.fit.verdict == Fit::Unsupported {
+                            build.note = fit::NEEDS_A_MAC.into();
+                        } else if let Some(runner) = runner.filter(|_| chosen > 0 && index == chosen) {
+                            // The reference names the runner so that the pull cannot fetch the MLX build instead.
+                            build.note = format!("the build of this tag that runs here: pulled with the {} runner", runner.as_str());
+                        } else if let Some(runner) = runner {
                             build.note = format!("not Ollama's own choice for this tag: pulled with the {} runner", runner.as_str());
                         }
                         builds.push(build);
@@ -161,6 +169,9 @@ pub fn from_tags(model: &ModelName, groups: &[TagGroup], children: &HashMap<Stri
         build.size_bytes = group.row.size_max;
         build.fit = fit_for(format, group.row.size_max, hw);
         build.recommended = group.is_default;
+        if build.fit.verdict == Fit::Unsupported {
+            build.note = fit::NEEDS_A_MAC.into();
+        }
         builds.push(build);
     }
     builds
@@ -276,11 +287,16 @@ pub fn from_hf(repo: &HfRepo, hw: &Hardware) -> Vec<Build> {
 pub fn pick<'a>(builds: &'a [Build], wanted: Option<&str>, runner: Option<Runner>, choice: Option<&str>) -> Option<&'a Build> {
     let tag_of = |build: &Build| Reference::parse(&build.reference).map(|reference| (reference.name.tag, reference.runner));
     let named = |build: &&Build, tag: &str| build.name.eq_ignore_ascii_case(tag) || build.aliases.iter().any(|alias| alias.eq_ignore_ascii_case(tag));
-    // Among builds under one tag, the one for the runner asked for; else Ollama's own pick, which has no runner.
+    // Among builds under one tag, the one for the runner asked for; else Ollama's own pick, which has
+    // no runner; and where that one can't run (MLX off a Mac), the first of the others that can.
     let for_runner = |candidates: Vec<&'a Build>| -> Option<&'a Build> {
         match runner {
             Some(runner) => candidates.iter().copied().find(|build| build.format == runner.format() && tag_of(build).is_some_and(|(_, r)| r.is_none() || r == Some(runner))),
-            None => candidates.iter().copied().find(|build| tag_of(build).is_some_and(|(_, r)| r.is_none())).or(candidates.first().copied()),
+            None => {
+                let own = candidates.iter().copied().find(|build| tag_of(build).is_some_and(|(_, r)| r.is_none())).or(candidates.first().copied());
+                let runs = |build: &&'a Build| build.fit.verdict != Fit::Unsupported;
+                own.filter(runs).or_else(|| candidates.iter().copied().find(runs)).or(own)
+            }
         }
     };
     let anchor = match wanted {
@@ -309,7 +325,7 @@ pub fn pick<'a>(builds: &'a [Build], wanted: Option<&str>, runner: Option<Runner
 }
 
 /// For a Hugging Face repository with no quantization asked for: Ollama's
-/// own default if this Mac runs it, else the best that fits, else the smallest.
+/// own default if this machine runs it, else the best that fits, else the smallest.
 pub fn pick_hf<'a>(builds: &'a [Build], choice: Option<&str>) -> Option<&'a Build> {
     let available: Vec<&Build> = builds.iter().filter(|build| build.downloadable).collect();
     if let Some(choice) = choice.map(str::trim).filter(|choice| !choice.is_empty()) {
@@ -410,6 +426,43 @@ mod tests {
         assert_eq!(gguf.quant.label, "Q4_K_M");
         assert_eq!(mlx.quant.label, "");
         assert_ne!(mlx.key(), gguf.key());
+    }
+
+    /// A Linux machine with a graphics card: nothing on it runs MLX.
+    fn card() -> Hardware {
+        Hardware { chip: "Test".into(), ram: 64 << 30, gpu: "Card".into(), vram: 12 << 30, ..Hardware::default() }
+    }
+
+    #[test]
+    fn off_a_mac_the_gguf_build_of_a_dual_tag_is_the_one_to_get() {
+        let mut children = children_of_12b();
+        // 'e4b' is the publisher's default, and comes both ways as well.
+        children.insert("009acb0d7fe1".to_string(), vec![child("aaaa", "mlx", Format::Mlx, 9_500_000_000, 9_400_000_000, ""), child("bbbb", "llamacpp", Format::Gguf, 6_600_000_000, 6_600_000_000, "")]);
+        let groups = gemma4();
+        assert!(groups.iter().any(|group| group.row.name == "e4b" && group.row.digest == "009acb0d7fe1"), "the fixture's digest for e4b");
+        let builds = from_tags(&ModelName::parse("gemma4").expect("a name"), &groups, &children, &card());
+
+        let mlx = find(&builds, "gemma4:12b");
+        let gguf = find(&builds, "gemma4:12b@llamacpp");
+        assert_eq!((mlx.fit.verdict, mlx.note.as_str()), (Fit::Unsupported, fit::NEEDS_A_MAC));
+        assert_eq!(gguf.fit.verdict, Fit::Full);
+        // Still pulled by naming the runner, so that it is the GGUF build that arrives.
+        assert_eq!(gguf.command, "ollama pull --runner llamacpp gemma4:12b");
+        assert!(gguf.note.contains("runs here"), "{}", gguf.note);
+
+        // The recommendation moves from the MLX build to the one that runs.
+        assert!(!find(&builds, "gemma4:e4b").recommended && find(&builds, "gemma4:e4b@llamacpp").recommended);
+        // Tags that are MLX only say so as well.
+        assert_eq!(find(&builds, "gemma4:12b-mlx").fit.verdict, Fit::Unsupported);
+        assert_eq!(find(&builds, "gemma4:12b-it-q8_0").fit.verdict, Fit::Tight);
+
+        let pick = |tag: Option<&str>, runner: Option<Runner>, choice: Option<&str>| pick(&builds, tag, runner, choice).map(|build| build.reference.as_str());
+        assert_eq!(pick(None, None, None), Some("gemma4:e4b@llamacpp"));
+        assert_eq!(pick(Some("latest"), None, None), Some("gemma4:e4b@llamacpp"));
+        assert_eq!(pick(Some("12b"), None, None), Some("gemma4:12b@llamacpp"));
+        // Asked for outright, the MLX build is still found: the verdict says the rest.
+        assert_eq!(pick(Some("12b"), Some(Runner::Mlx), None), Some("gemma4:12b"));
+        assert_eq!(pick(Some("12b-mlx"), None, None), Some("gemma4:12b-mlx"));
     }
 
     #[test]

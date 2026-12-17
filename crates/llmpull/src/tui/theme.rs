@@ -3,6 +3,7 @@
 
 use std::cell::Cell;
 
+use llmpull_core::hardware::Hardware;
 use llmpull_core::{Fit, FitInfo, Format, Runtime, quant};
 use ratatui::buffer::Buffer;
 use ratatui::style::{Color, Modifier, Style};
@@ -121,15 +122,23 @@ pub fn fit_mark(fit: &FitInfo) -> Span<'static> {
     Span::styled(mark, Style::new().fg(color))
 }
 
-/// What a fit verdict means, for the line under a table.
-pub fn fit_words(fit: &FitInfo) -> &'static str {
-    match fit.verdict {
-        Fit::Full => "fits in the memory Metal may use",
-        Fit::Tight => "loads, but past the Metal budget: expect it to crowd out other apps",
-        Fit::Partial => "the runtime expects only part of it on the GPU",
-        Fit::TooBig => "needs more memory than this Mac has",
-        Fit::Unsupported => "can't run on this Mac",
-        Fit::Unknown => "",
+/// What a fit verdict means on this hardware, for the line under a table.
+pub fn fit_words(fit: &FitInfo, hw: &Hardware) -> &'static str {
+    // Memory a graphics card has to itself, as against a Mac's, which the GPU shares.
+    let card = !hw.is_mac() && hw.vram > 0;
+    match (fit.verdict, hw.is_mac()) {
+        (Fit::Full, true) => "fits in the memory Metal may use",
+        (Fit::Full, false) if card => "fits in the graphics card's memory",
+        (Fit::Full, false) => "fits in memory, with no graphics card to run it on",
+        (Fit::Tight, true) => "loads, but past the Metal budget: expect it to crowd out other apps",
+        (Fit::Tight, false) if card => "loads, but past the graphics card's memory: the rest runs from main memory, slower",
+        (Fit::Tight, false) => "loads, but leaves little memory for anything else",
+        (Fit::Partial, _) => "the runtime expects only part of it on the GPU",
+        (Fit::TooBig, true) => "needs more memory than this Mac has",
+        (Fit::TooBig, false) => "needs more memory than this machine has",
+        (Fit::Unsupported, true) => "can't run on this Mac",
+        (Fit::Unsupported, false) => "can't run on this machine",
+        (Fit::Unknown, _) => "",
     }
 }
 

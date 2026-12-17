@@ -338,7 +338,7 @@ pub async fn show(env: &Env, model: &str, runtime: Option<Runtime>, format: Opti
         })
         .collect();
     print_table(&["", "RUNTIME", "FORMAT", "PARAMS", "QUANT", "SIZE", "FIT", "GET WITH", ""], &rows, &[5]);
-    println!("\n✶ is llmpull's pick per runtime for this Mac ({} for models). `llmpull get <GET WITH>` downloads one.", fmt::human_memory(env.ctx.hw.gpu_budget()));
+    println!("\n✶ is llmpull's pick per runtime for {} ({} for models). `llmpull get <GET WITH>` downloads one.", env.ctx.hw.this_machine(), fmt::human_memory(env.ctx.hw.gpu_budget()));
     Ok(())
 }
 
@@ -462,7 +462,8 @@ pub async fn rm(env: &Env, model: &str, runtime: Option<Runtime>, yes: bool) -> 
     if item.bundled {
         return Err(Error::Unsupported(format!("{} ships with {} and can't be deleted", item.name, item.runtime)));
     }
-    let question = format!("Delete {} from {} ({})? It is removed for good, not moved to the Trash.", item.name, item.runtime, fmt::human_bytes(item.size_bytes));
+    let for_good = if env.ctx.hw.is_mac() { "It is removed for good, not moved to the Trash." } else { "It is removed for good." };
+    let question = format!("Delete {} from {} ({})? {for_good}", item.name, item.runtime, fmt::human_bytes(item.size_bytes));
     if !yes && !confirm(&question) {
         return Err(Error::Cancelled);
     }
@@ -604,7 +605,13 @@ pub async fn status(env: &Env, json: bool) -> Result<()> {
             .collect();
         return print_json(&json!({"hardware": hw, "gpu_budget": hw.gpu_budget(), "memory": memory, "runtimes": runtimes}));
     }
-    println!("{} · {} unified · {} for models · {}% free now", hw.chip, fmt::human_memory(hw.ram), fmt::human_memory(hw.gpu_budget()), memory.free_percent);
+    if hw.is_mac() {
+        println!("{} · {} unified · {} for models · {}% free now", hw.chip, fmt::human_memory(hw.ram), fmt::human_memory(hw.gpu_budget()), memory.free_percent);
+    } else {
+        // Memory a graphics card has to itself is the budget; without a card it is a share of main memory.
+        let card = if hw.gpu.is_empty() { String::new() } else { format!(" · {}", hw.gpu) };
+        println!("{} · {} of memory{card} · {} for models · {}% free now", hw.chip, fmt::human_memory(hw.ram), fmt::human_memory(hw.gpu_budget()), memory.free_percent);
+    }
     for (provider, (status, info)) in env.providers.iter().zip(statuses.iter().zip(&infos)) {
         let state = if status.running { format!("{} {} {}", ink("running", palette::GREEN), status.version, status.detail) } else { format!("{} {}", ink("not running", palette::RED), status.detail) };
         println!("\n{}: {}", runtime_ink(provider.runtime()), state.trim());

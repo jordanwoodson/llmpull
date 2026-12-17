@@ -22,6 +22,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use crate::families::{self, Family, pick_best};
 use crate::queue::{JobStatus, MAX_CONCURRENCY, Queue, QueueEvent};
 use crate::state;
+use crate::tui::desktop;
 
 /// How long a message stays in the footer.
 const TOAST_TIME: Duration = Duration::from_secs(7);
@@ -1188,7 +1189,7 @@ impl App {
                 if item.is_loaded() {
                     lines.push("It is loaded and will be unloaded first.".into());
                 }
-                lines.push("The files are removed for good, not moved to the Trash.".into());
+                lines.push(if self.ctx.hw.is_mac() { "The files are removed for good, not moved to the Trash." } else { "The files are removed for good." }.into());
                 self.modal = Some(Modal::Confirm { title: "Delete this model?".into(), lines, danger: true, action: Action::Delete(item) });
             }
             KeyCode::Char('U') => match self.updates.get(&item.key()) {
@@ -1202,7 +1203,9 @@ impl App {
             KeyCode::Char('y') => self.copy(&item.id),
             KeyCode::Char('o') => match &item.path {
                 Some(path) => {
-                    let _ = std::process::Command::new("open").arg("-R").arg(path).spawn();
+                    if let Err(why) = desktop::reveal(path) {
+                        self.say(Level::Info, why);
+                    }
                 }
                 None => self.say(Level::Info, format!("{} keeps it in its own store, not as a file to show", item.runtime)),
             },
@@ -1230,8 +1233,10 @@ impl App {
                 self.save();
             }
             KeyCode::Char('o') => {
-                if let Some(url) = self.view(runtime).selected_model().and_then(Family::url) {
-                    let _ = std::process::Command::new("open").arg(url).spawn();
+                if let Some(url) = self.view(runtime).selected_model().and_then(Family::url)
+                    && let Err(why) = desktop::open_page(&url)
+                {
+                    self.say(Level::Info, why);
                 }
             }
             _ => match self.view(runtime).focus {
@@ -1408,7 +1413,7 @@ impl App {
                 if finding.paths.len() > 4 {
                     lines.push(format!("…and {} more", finding.paths.len() - 4));
                 }
-                lines.push("Anything removed is gone for good, not moved to the Trash.".into());
+                lines.push(if self.ctx.hw.is_mac() { "Anything removed is gone for good, not moved to the Trash." } else { "Anything removed is gone for good." }.into());
                 self.modal = Some(Modal::Confirm { title: "Fix this?".into(), lines, danger: true, action: Action::Fix(finding) });
             }
             KeyCode::Char('A') => {
@@ -1430,15 +1435,8 @@ impl App {
     }
 
     fn copy(&mut self, text: &str) {
-        use std::io::Write;
-        let copied = std::process::Command::new("pbcopy").stdin(std::process::Stdio::piped()).spawn().and_then(|mut child| {
-            if let Some(stdin) = child.stdin.as_mut() {
-                stdin.write_all(text.as_bytes())?;
-            }
-            child.wait()
-        });
-        match copied {
-            Ok(_) => self.say(Level::Good, format!("Copied: {text}")),
+        match desktop::copy(text) {
+            Ok(how) => self.say(Level::Good, format!("{how}: {text}")),
             Err(error) => self.say(Level::Bad, format!("Couldn't copy: {error}")),
         }
     }

@@ -1,7 +1,7 @@
 //! Will it fit: llmpull's own estimate, for when a runtime doesn't give one.
 
 use crate::hardware::Hardware;
-use crate::types::{Fit, FitInfo};
+use crate::types::{Fit, FitInfo, Format};
 
 pub const GB: u64 = 1_000_000_000;
 
@@ -37,6 +37,16 @@ pub fn estimate(size_bytes: u64, hw: &Hardware) -> FitInfo {
     FitInfo { verdict: judge(need, hw), need_bytes: need, by_runtime: false }
 }
 
+/// Said of a build that is MLX where MLX doesn't run.
+pub const NEEDS_A_MAC: &str = "MLX: runs on Apple Silicon only";
+
+/// `fit`, unless nothing on this machine runs a build of `format` whatever
+/// its size: MLX anywhere but on a Mac. Runtimes off a Mac call such a build
+/// too big, or say nothing, and neither is the reason.
+pub fn for_format(format: Format, fit: FitInfo, hw: &Hardware) -> FitInfo {
+    if format == Format::Mlx && !hw.runs_mlx() { FitInfo { verdict: Fit::Unsupported, by_runtime: false, ..fit } } else { fit }
+}
+
 /// When the runtime says exactly how much memory a build needs.
 pub fn from_need(need_bytes: u64, hw: &Hardware) -> FitInfo {
     FitInfo { verdict: judge(need_bytes, hw), need_bytes, by_runtime: true }
@@ -67,6 +77,19 @@ mod tests {
         assert_eq!(estimate(8 * GB, &hw).verdict, Fit::Full);
         assert_eq!(estimate(20 * GB, &hw).verdict, Fit::Tight);
         assert_eq!(estimate(80 * GB, &hw).verdict, Fit::TooBig);
+    }
+
+    #[test]
+    fn mlx_runs_on_a_mac_only() {
+        let card = Hardware { chip: "Test".into(), ram: 64 << 30, gpu: "Card".into(), vram: 12 << 30, ..Hardware::default() };
+        let small = estimate(4 * GB, &card);
+        assert_eq!(for_format(Format::Gguf, small.clone(), &card).verdict, Fit::Full);
+        let mlx = for_format(Format::Mlx, FitInfo { by_runtime: true, ..small.clone() }, &card);
+        assert_eq!((mlx.verdict, mlx.need_bytes, mlx.by_runtime), (Fit::Unsupported, small.need_bytes, false));
+        assert!(!mlx.verdict.runs());
+        // A machine that reads as a Mac keeps the verdict it was given, and so does one nothing is known of.
+        assert_eq!(for_format(Format::Mlx, small.clone(), &mac(64, 52)).verdict, Fit::Full);
+        assert_eq!(for_format(Format::Mlx, FitInfo::default(), &Hardware::default()).verdict, Fit::Unknown);
     }
 
     #[test]

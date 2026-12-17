@@ -55,7 +55,7 @@ use crate::api::{Api, Host, ListedModel, RunningModel};
 use crate::manifest::{ChildSummary, Config, Image, digest_hex};
 use crate::names::{ModelName, Reference, Runner};
 use crate::registry::Registry;
-use crate::settings::AppSettings;
+use crate::settings::{AppSettings, ServiceSettings};
 use crate::site::{SITE, TagRow};
 use crate::store::{LocalBuild, Store};
 
@@ -75,10 +75,12 @@ const LIBRARY_KEY: &str = "ollama-library";
 /// The formats each library model's tags were last seen to come in, by model.
 const FORMATS_KEY: &str = "ollama-formats";
 
-/// How this Mac's Ollama is set up, as far as can be told from outside it.
+/// How this machine's Ollama is set up, as far as can be told from outside it.
 struct Setup {
     app: AppSettings,
-    /// The models folder, when the server is on this Mac.
+    /// What launchd or systemd starts the server with.
+    service: ServiceSettings,
+    /// The models folder, when the server is on this machine.
     store: Option<Store>,
 }
 
@@ -115,9 +117,11 @@ impl Ollama {
             return setup;
         }
         let app = blocking(AppSettings::read).await.unwrap_or_default();
-        // Another machine's models folder is not one this Mac can read.
-        let store = if self.api.host.local { Some(Store::new(settings::models_dir(&app).await)) } else { None };
-        let setup = Arc::new(Setup { app, store });
+        // Another machine's service and models folder are not ones this machine can read.
+        let local = self.api.host.local;
+        let service = if local { ServiceSettings::read(settings::models_decided(&app)).await } else { ServiceSettings::default() };
+        let store = local.then(|| Store::new(settings::models_dir(&app, &service)));
+        let setup = Arc::new(Setup { app, service, store });
         if let Ok(mut guard) = self.setup.lock() {
             *guard = Some((Instant::now(), setup.clone()));
         }
@@ -449,10 +453,16 @@ impl Provider for Ollama {
 
         let version = self.api.version().await;
         // Version, address, models folder and free space are in `status`, which is shown beside this.
-        fact("Runners", "MLX for tensor builds, llama.cpp for GGUF; MLX is picked first when a tag has both".into());
+        fact(
+            "Runners",
+            if self.ctx.hw.runs_mlx() { "MLX for tensor builds, llama.cpp for GGUF; MLX is picked first when a tag has both" } else { "llama.cpp, for GGUF builds; MLX builds need a Mac and are marked as not running here" }.into(),
+        );
+        if let Some(user) = &setup.service.user {
+            fact("Runs as", format!("the user '{user}', which owns the models folder"));
+        }
 
-        // The app's setting when there is one; else what a server started by hand would read.
-        let context = setup.app.context_length.or_else(|| std::env::var("OLLAMA_CONTEXT_LENGTH").ok().and_then(|text| text.trim().parse().ok()));
+        // The app's setting when there is one, then the service's; else what a server started by hand would read.
+        let context = setup.app.context_length.or(setup.service.context_length).or_else(|| std::env::var("OLLAMA_CONTEXT_LENGTH").ok().and_then(|text| text.trim().parse().ok()));
         fact(
             "Context length",
             match context {
@@ -461,7 +471,7 @@ impl Provider for Ollama {
             },
         );
         if let Some(exposed) = setup.app.expose {
-            fact("On the network", if exposed { "yes, other machines can reach it" } else { "no, this Mac only" }.into());
+            fact("On the network", if exposed { "yes, other machines can reach it" } else { "no, this machine only" }.into());
         }
         if version.is_ok()
             && let Ok(running) = self.api.ps().await
@@ -661,8 +671,27 @@ impl Provider for Ollama {
 
     /// Fixes are deletions, for good, of files inside the models folder.
     async fn fix(&self, finding: &Finding) -> Result<()> {
+        let fixed = self.fix_in_store(finding).await;
+        let setup = self.setup().await;
+        fixed.map_err(|error| refused_by_owner(error, setup.service.user.as_deref()))
+    }
+}
+
+/// A deletion the system refused, in words that say why: on Linux the models
+/// folder belongs to the user the service runs as, and nobody else may delete in it.
+fn refused_by_owner(error: Error, owner: Option<&str>) -> Error {
+    match (&error, owner) {
+        (Error::Io(io), Some(owner)) if io.kind() == std::io::ErrorKind::PermissionDenied => Error::Unsupported(format!(
+            "Ollama's models folder belongs to the user '{owner}', and llmpull, running as you, may not delete in it. Ollama clears out what it no longer uses when it starts: `sudo systemctl restart ollama`"
+        )),
+        _ => error,
+    }
+}
+
+impl Ollama {
+    async fn fix_in_store(&self, finding: &Finding) -> Result<()> {
         let Some(store) = self.store().await else {
-            return Err(Error::Unsupported("the models folder of this Ollama is not on this Mac".into()));
+            return Err(Error::Unsupported("the models folder of this Ollama is not on this machine".into()));
         };
         let Some(broken) = finding.id.strip_prefix("broken:") else {
             let finding = finding.clone();
@@ -686,6 +715,16 @@ impl Provider for Ollama {
 mod tests {
     use super::*;
     use crate::api::{parse_ps, parse_tags};
+
+    #[test]
+    fn a_refused_deletion_says_whose_folder_it_is() {
+        let denied = || Error::Io(std::io::Error::from(std::io::ErrorKind::PermissionDenied));
+        let told = refused_by_owner(denied(), Some("ollama")).to_string();
+        assert!(told.contains("belongs to the user 'ollama'") && told.contains("systemctl restart ollama"), "{told}");
+        // Without a service user there is nothing more to say, and other errors are left as they are.
+        assert!(matches!(refused_by_owner(denied(), None), Error::Io(_)));
+        assert!(matches!(refused_by_owner(Error::NotFound("gone".into()), Some("ollama")), Error::NotFound(_)));
+    }
     use crate::manifest::Manifest;
 
     fn site(model: &str, tag: Option<&str>, runner: Option<Runner>) -> Option<Target> {

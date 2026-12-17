@@ -2,7 +2,7 @@
 //! how it is described before it is.
 
 use llmpull_core::hf::{HfFile, HfRepo};
-use llmpull_core::{Build, Context, Format, Quant, Runtime, fit, hf, quant};
+use llmpull_core::{Build, Context, Fit, Format, Quant, Runtime, fit, hf, quant};
 
 /// Whether a download fetches this file.
 ///
@@ -67,7 +67,7 @@ pub(crate) fn build_for(repo: &HfRepo, ctx: &Context) -> Build {
     build.quant = quant_of(&repo.id, repo.quant_bits);
     build.params = quant::params_from_name(&repo.id);
     build.size_bytes = files.iter().map(|file| file.size).sum();
-    build.fit = fit::estimate(build.size_bytes, &ctx.hw);
+    build.fit = fit::for_format(Format::Mlx, fit::estimate(build.size_bytes, &ctx.hw), &ctx.hw);
     build.updated = repo.last_modified;
     build.command = format!("hf download {}", repo.id);
     if !files.iter().any(|file| is_weights(&file.path)) {
@@ -78,6 +78,9 @@ pub(crate) fn build_for(repo: &HfRepo, ctx: &Context) -> Build {
         build.note = format!("gated: accept the terms at {}, then log in with `hf auth login`", repo.url());
     } else if repo.gated {
         build.note = "gated".into();
+    } else if build.fit.verdict == Fit::Unsupported {
+        // Still worth having for whoever fills a cache here to carry to a Mac.
+        build.note = fit::NEEDS_A_MAC.into();
     }
     build
 }

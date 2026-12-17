@@ -81,8 +81,21 @@ pub(crate) struct Engine {
     /// 'llama.cpp', 'mlx-llm', 'omlx'
     pub name: String,
     pub version: String,
+    /// What tells this build of the engine from the others installed: 'nvidia-cuda',
+    /// 'vulkan', 'cpu'. Empty where every engine is built for the same hardware, as on a Mac.
+    pub kind: String,
     /// The model format it is the selected engine for ('gguf', 'safetensors'); empty when not selected.
     pub selected_for: String,
+}
+
+impl Engine {
+    /// 'llama.cpp 2.86.1', or 'llama.cpp 2.86.1 (vulkan)' where there are several builds of it.
+    pub fn label(&self) -> String {
+        match self.kind.as_str() {
+            "" => format!("{} {}", self.name, self.version),
+            kind => format!("{} {} ({kind})", self.name, self.version),
+        }
+    }
 }
 
 impl Home {
@@ -204,15 +217,27 @@ fn settings_from(file: SettingsFile, home: &Path) -> Settings {
     }
 }
 
-/// 'llama.cpp-mac-arm64-apple-metal-advsimd-2.86.1' -> ('llama.cpp', '2.86.1').
-/// The platform part in the middle is the same for every engine on a machine.
-fn split_engine_folder(folder: &str) -> Option<(String, String)> {
+/// 'llama.cpp-mac-arm64-apple-metal-advsimd-2.86.1' -> ('llama.cpp', 'arm64-apple-metal-advsimd', '2.86.1').
+/// The part in the middle is what the engine was built for. On a Mac it is the
+/// same for every engine; elsewhere one engine comes in several builds
+/// ('x86_64-nvidia-cuda-avx2', 'x86_64-vulkan-avx2', 'x86_64-avx2').
+fn split_engine_folder(folder: &str) -> Option<(String, String, String)> {
     let (rest, version) = folder.rsplit_once('-')?;
     if !version.chars().next()?.is_ascii_digit() {
         return None;
     }
-    let name = rest.split_once("-mac-").or_else(|| rest.split_once("-linux-")).or_else(|| rest.split_once("-win-")).map(|(name, _)| name).unwrap_or(rest);
-    Some((name.to_string(), version.to_string()))
+    let (name, built_for) = rest.split_once("-mac-").or_else(|| rest.split_once("-linux-")).or_else(|| rest.split_once("-win-")).unwrap_or((rest, ""));
+    Some((name.to_string(), built_for.to_string(), version.to_string()))
+}
+
+/// What sets each build apart: its words that the others do not all share.
+/// The build with nothing of its own is the plain one, for the processor.
+fn kinds_of(built_for: &[&str]) -> Vec<String> {
+    let words = |text: &str| text.split('-').filter(|word| !word.is_empty()).map(String::from).collect::<Vec<_>>();
+    let shared = |word: &String| built_for.iter().all(|other| words(other).contains(word));
+    let own: Vec<String> = built_for.iter().map(|text| words(text).into_iter().filter(|word| !shared(word)).collect::<Vec<_>>().join("-")).collect();
+    let differ = own.iter().any(|kind| !kind.is_empty());
+    own.into_iter().map(|kind| if differ && kind.is_empty() { "cpu".to_string() } else { kind }).collect()
 }
 
 fn version_key(version: &str) -> Vec<u64> {
@@ -234,17 +259,19 @@ fn engines_from(preferences: &Value, folders: &[String]) -> Vec<Engine> {
             Some((format!("{engine}-{version}"), format))
         })
         .collect();
-    let mut engines: Vec<Engine> = folders
-        .iter()
-        .filter_map(|folder| {
-            let (name, version) = split_engine_folder(folder)?;
+    let parts: Vec<(&String, (String, String, String))> = folders.iter().filter_map(|folder| Some((folder, split_engine_folder(folder)?))).collect();
+    let kinds = kinds_of(&parts.iter().map(|(_, (_, built_for, _))| built_for.as_str()).collect::<Vec<_>>());
+    let mut engines: Vec<Engine> = parts
+        .into_iter()
+        .zip(kinds)
+        .map(|((folder, (name, _, version)), kind)| {
             let selected_for = selected.iter().find(|(chosen, _)| chosen == folder).map(|(_, format)| (*format).clone()).unwrap_or_default();
-            Some(Engine { name, version, selected_for })
+            Engine { name, version, kind, selected_for }
         })
         .collect();
     engines.sort_by(|a, b| {
         let unselected = |engine: &Engine| engine.selected_for.is_empty();
-        unselected(a).cmp(&unselected(b)).then_with(|| a.name.cmp(&b.name)).then_with(|| version_key(&b.version).cmp(&version_key(&a.version)))
+        unselected(a).cmp(&unselected(b)).then_with(|| a.name.cmp(&b.name)).then_with(|| version_key(&b.version).cmp(&version_key(&a.version))).then_with(|| a.kind.cmp(&b.kind))
     });
     engines
 }
@@ -363,6 +390,19 @@ mod tests {
                 ("omlx", "0.8.0", ""),
             ]
         );
+    }
+
+    #[test]
+    fn builds_of_one_engine_are_told_apart() {
+        // Off a Mac, LM Studio installs one engine built several ways.
+        let preferences = json!({
+            "formatDefaults": {"gguf": "llama.cpp-linux-x86_64-nvidia-cuda-avx2"},
+            "versions": {"llama.cpp-linux-x86_64-nvidia-cuda-avx2": "2.86.1"}
+        });
+        let folders: Vec<String> = ["llama.cpp-linux-x86_64-avx2-2.86.1", "llama.cpp-linux-x86_64-nvidia-cuda-avx2-2.86.1", "llama.cpp-linux-x86_64-vulkan-avx2-2.86.1", "vendor"].map(String::from).to_vec();
+        let engines = engines_from(&preferences, &folders);
+        let brief: Vec<(String, &str)> = engines.iter().map(|e| (e.label(), e.selected_for.as_str())).collect();
+        assert_eq!(brief, vec![("llama.cpp 2.86.1 (nvidia-cuda)".to_string(), "gguf"), ("llama.cpp 2.86.1 (cpu)".to_string(), ""), ("llama.cpp 2.86.1 (vulkan)".to_string(), "")]);
     }
 
     #[test]

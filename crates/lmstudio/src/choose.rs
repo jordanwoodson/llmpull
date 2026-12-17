@@ -89,13 +89,15 @@ fn sensible_precision(build: &Build) -> bool {
 }
 
 /// The build to get when nobody says which: the biggest model that fits
-/// entirely in the memory Metal may use; of that model, LM Studio's own pick,
-/// in MLX when it comes in MLX (this is a Mac), at the highest precision
-/// short of full. When nothing fits entirely, the smallest that runs at all.
+/// entirely in the memory the GPU may use; of that model, LM Studio's own pick,
+/// in MLX when it comes in MLX and this is a Mac (anywhere else MLX builds
+/// can't run and are passed over), at the highest precision short of full.
+/// When nothing fits entirely, the smallest that runs at all.
 /// With `quant`, the same among the builds of that quantization only.
 pub(crate) fn best<'a>(builds: &'a [Build], asked_quant: Option<&str>) -> Option<&'a Build> {
     let asked = asked_quant.map(quant::canonical).filter(|label| !label.is_empty());
-    let candidates: Vec<&Build> = builds.iter().filter(|build| build.downloadable && asked.as_ref().is_none_or(|label| build.quant.label.eq_ignore_ascii_case(label))).collect();
+    let candidates: Vec<&Build> =
+        builds.iter().filter(|build| build.downloadable && build.fit.verdict != Fit::Unsupported && asked.as_ref().is_none_or(|label| build.quant.label.eq_ignore_ascii_case(label))).collect();
     let params = |build: &Build| quant::param_count(&build.params);
 
     let fitting: Vec<&Build> = candidates.iter().copied().filter(|build| build.fit.verdict == Fit::Full).collect();
@@ -129,7 +131,8 @@ pub(crate) fn why_nothing(what: &str, builds: &[Build], asked_quant: Option<&str
         Some(asked) if !builds.iter().any(|build| build.quant.label.eq_ignore_ascii_case(&quant::canonical(asked))) => {
             Error::NotFound(format!("{what} has no {asked} build (it has: {})", if offered.is_empty() { "none named".to_string() } else { offered.join(", ") }))
         }
-        _ => Error::NotFound(format!("none of the builds of {what} fit in this Mac's memory")),
+        _ if builds.iter().all(|build| build.fit.verdict == Fit::Unsupported) => Error::NotFound(format!("{what} comes as MLX only, which runs on Apple Silicon and not on this machine")),
+        _ => Error::NotFound(format!("none of the builds of {what} fit in this machine's memory")),
     }
 }
 
@@ -240,9 +243,25 @@ mod tests {
         ];
         assert_eq!(best(&builds, None).unwrap().reference, "o/big-70b/x.gguf");
         assert!(best(&builds[2..], None).is_none());
-        assert_eq!(why_nothing("vast", &builds[2..], None).to_string(), "none of the builds of vast fit in this Mac's memory");
+        assert_eq!(why_nothing("vast", &builds[2..], None).to_string(), "none of the builds of vast fit in this machine's memory");
         assert!(best(&[], None).is_none());
         assert_eq!(why_nothing("o/r", &[], None).to_string(), "LM Studio offers nothing to download for o/r");
+    }
+
+    #[test]
+    fn builds_that_cannot_run_here_are_passed_over() {
+        // Off a Mac: MLX builds are listed, and marked, but never the pick.
+        let mut builds = [
+            build("c/g-12b-GGUF/g-12b-Q4_K_M.gguf", "g-12b", "12b", "Q4_K_M", 7.5, Fit::Full, true),
+            build("c/g-12b-MLX-4bit", "g-12b", "12b", "4bit", 7.4, Fit::Unsupported, true),
+            build("c/g-12b-MLX-8bit", "g-12b", "12b", "8bit", 13.1, Fit::Unsupported, true),
+        ];
+        settle_recommendations(&mut builds);
+        assert_eq!(builds.iter().filter(|build| build.recommended).map(|build| build.reference.as_str()).collect::<Vec<_>>(), vec!["c/g-12b-GGUF/g-12b-Q4_K_M.gguf"]);
+        assert_eq!(best(&builds, None).unwrap().reference, "c/g-12b-GGUF/g-12b-Q4_K_M.gguf");
+        assert!(best(&builds, Some("8bit")).is_none());
+        assert!(best(&builds[1..], None).is_none());
+        assert_eq!(why_nothing("g-12b", &builds[1..], None).to_string(), "g-12b comes as MLX only, which runs on Apple Silicon and not on this machine");
     }
 
     #[test]

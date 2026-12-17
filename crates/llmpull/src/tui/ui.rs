@@ -670,7 +670,7 @@ fn draw_pane(frame: &mut Frame, area: Rect, app: &mut App, runtime: Runtime, tig
             ("Params", Constraint::Length(6), !tight),
             (if tight { "Quant" } else { "Quantization" }, Constraint::Length(if tight { 8 } else { 14 }), true),
             (if tight { "    Size" } else { "     Size" }, Constraint::Length(if tight { 8 } else { 9 }), true),
-            (if tight { "" } else { "On this Mac" }, Constraint::Length(if tight { 1 } else { 11 }), true),
+            (if tight { "" } else if app.ctx.hw.is_mac() { "On this Mac" } else { "Runs here" }, Constraint::Length(if tight { 1 } else { 11 }), true),
         ];
         let shown = |cells: Vec<Cell<'static>>| cells.into_iter().zip(columns).filter(|(_, column)| column.2).map(|(cell, _)| cell);
         let rows: Vec<Row> = pane
@@ -722,7 +722,7 @@ fn draw_pane(frame: &mut Frame, area: Rect, app: &mut App, runtime: Runtime, tig
         let mut first = vec![Span::styled(if build.command.is_empty() { build.reference.clone() } else { build.command.clone() }, theme::accent())];
         // On a phone the command needs the line to itself; the ✶ in the list says the rest.
         if pick && !tight {
-            first.push(Span::styled("  ✶ llmpull's pick for this Mac", Style::new().fg(theme::STAR)));
+            first.push(Span::styled(format!("  ✶ llmpull's pick for {}", app.ctx.hw.this_machine()), Style::new().fg(theme::STAR)));
         }
         if build.recommended && !tight {
             first.push(dim(format!("  {}'s own pick", build.runtime)));
@@ -737,9 +737,9 @@ fn draw_pane(frame: &mut Frame, area: Rect, app: &mut App, runtime: Runtime, tig
         }
         if build.fit.need_bytes > 0 {
             let whose = if build.fit.by_runtime { format!("{} says", build.runtime) } else { "about".into() };
-            words.push(format!("needs {whose} {}; {}", fmt::human_bytes(build.fit.need_bytes), theme::fit_words(&build.fit)));
-        } else if !theme::fit_words(&build.fit).is_empty() {
-            words.push(theme::fit_words(&build.fit).into());
+            words.push(format!("needs {whose} {}; {}", fmt::human_bytes(build.fit.need_bytes), theme::fit_words(&build.fit, &app.ctx.hw)));
+        } else if !theme::fit_words(&build.fit, &app.ctx.hw).is_empty() {
+            words.push(theme::fit_words(&build.fit, &app.ctx.hw).into());
         }
         if !build.note.is_empty() {
             words.push(build.note.clone());
@@ -799,7 +799,7 @@ fn draw_health(frame: &mut Frame, area: Rect, app: &mut App, runtime: Runtime) {
         "Metal's own limit for one app"
     } else if hw.vram > 0 {
         "the graphics card's memory"
-    } else if cfg!(target_os = "macos") {
+    } else if hw.is_mac() {
         "an estimate; Metal couldn't be asked"
     } else {
         "an estimate; no graphics card found"
@@ -811,7 +811,14 @@ fn draw_health(frame: &mut Frame, area: Rect, app: &mut App, runtime: Runtime) {
     };
     let swap = if app.memory.swap_used > 0 { format!("{} of swap in use", fmt::human_bytes(app.memory.swap_used)) } else { "no swap in use".into() };
     row("", String::new());
-    row("This Mac", format!("{} · {} unified memory", hw.chip, fmt::human_memory(hw.ram)));
+    if hw.is_mac() {
+        row("This Mac", format!("{} · {} unified memory", hw.chip, fmt::human_memory(hw.ram)));
+    } else {
+        row("This machine", format!("{} · {} of memory", hw.chip, fmt::human_memory(hw.ram)));
+        if !hw.gpu.is_empty() {
+            row("Graphics", format!("{} · {}", hw.gpu, fmt::human_memory(hw.vram)));
+        }
+    }
     row("For models", format!("{} · {budget_source}", fmt::human_memory(hw.gpu_budget())));
     row("Right now", format!("{}% free · pressure {pressure} · {swap}", app.memory.free_percent));
 
@@ -1022,7 +1029,7 @@ const HELP: [&[HelpSection]; 2] = [
                 ("c", "check for newer builds"),
                 ("U", "download the newer build"),
                 ("y", "copy the model's name"),
-                ("o", "show in Finder"),
+                ("o", if cfg!(target_os = "macos") { "show in Finder" } else { "show in the file manager" }),
             ],
         ),
         (
@@ -1030,7 +1037,7 @@ const HELP: [&[HelpSection]; 2] = [
             &[
                 ("⏎", "show the builds of the model"),
                 ("⏎", "on a build: download it, or cancel that"),
-                ("✶", "the build llmpull would pick for this Mac"),
+                ("✶", if cfg!(target_os = "macos") { "the build llmpull would pick for this Mac" } else { "the build llmpull would pick for this machine" }),
                 ("y", "copy the runtime's own command for it"),
                 ("o", "open the model's web page"),
             ],

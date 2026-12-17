@@ -83,7 +83,7 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Show what each runtime offers for a model, and how each build fits this Mac
+    /// Show what each runtime offers for a model, and how each build fits this machine
     Show {
         /// A model from `search` (qwen3.5) or a Hugging Face repository (owner/repo)
         model: String,
@@ -95,7 +95,7 @@ enum Command {
         json: bool,
     },
     /// Download models, with progress
-    #[command(after_help = "A reference is what `show` prints under GET WITH, such as\n  ollama:qwen3.5:9b-nvfp4\n  lmstudio:lmstudio-community/Qwen3.5-9B-MLX-8bit\n  hf:mlx-community/Qwen3.5-9B-8bit\nWithout a runtime in front, owner/repo goes to LM Studio and anything else to Ollama.\nAdd @quant to choose a quantization (owner/repo@q4_k_m); without it you get the best fit for this Mac.")]
+    #[command(after_help = "A reference is what `show` prints under GET WITH, such as\n  ollama:qwen3.5:9b-nvfp4\n  lmstudio:lmstudio-community/Qwen3.5-9B-MLX-8bit\n  hf:mlx-community/Qwen3.5-9B-8bit\nWithout a runtime in front, owner/repo goes to LM Studio and anything else to Ollama.\nAdd @quant to choose a quantization (owner/repo@q4_k_m); without it you get the best fit for this machine.")]
     Get {
         #[arg(required = true, value_name = "REFERENCE")]
         references: Vec<String>,
@@ -152,7 +152,7 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Show this Mac's memory budget and each runtime's state
+    /// Show this machine's memory budget and each runtime's state
     Status {
         #[arg(long)]
         json: bool,

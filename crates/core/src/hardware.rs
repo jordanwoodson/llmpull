@@ -74,6 +74,23 @@ impl Hardware {
     pub fn is_known(&self) -> bool {
         self.ram > 0
     }
+
+    /// Whether this describes a Mac: llmpull is running on one, or the figures
+    /// are ones only a Mac has (which is how a made-up Mac is told anywhere).
+    pub fn is_mac(&self) -> bool {
+        cfg!(target_os = "macos") || self.metal_budget > 0 || self.wired_limit > 0 || self.chip.starts_with("Apple")
+    }
+
+    /// MLX is Apple's framework and runs on a Mac only: elsewhere LM Studio
+    /// and Ollama have no engine for it. Not ruled out for a machine nothing is known of.
+    pub fn runs_mlx(&self) -> bool {
+        self.is_mac() || !self.is_known()
+    }
+
+    /// 'this Mac', or 'this machine' anywhere else.
+    pub fn this_machine(&self) -> &'static str {
+        if self.is_mac() { "this Mac" } else { "this machine" }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

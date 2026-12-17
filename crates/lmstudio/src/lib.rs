@@ -31,7 +31,7 @@ use llmpull_core::hardware::disk_free;
 use llmpull_core::{Build, Caps, Context, Error, Finding, Format, Health, Installed, Kind, LoadOptions, Loaded, ModelCard, Progress, Provider, Result, Runtime, Source, Status, UpdateState, hf};
 
 use crate::choose::{Scope, Wanted};
-use crate::home::{Downloaded, Home};
+use crate::home::{Downloaded, Engine, Home};
 use crate::protocol::{ChannelEvent, Client};
 use crate::site::{Entry, Family, Site};
 use crate::wire::RepoOption;
@@ -419,9 +419,9 @@ impl Provider for LmStudio {
             other => other.to_uppercase(),
         };
         for engine in engines.iter().filter(|engine| !engine.selected_for.is_empty()) {
-            row(&format!("{} engine", format_label(&engine.selected_for)), format!("{} {}", engine.name, engine.version));
+            row(&format!("{} engine", format_label(&engine.selected_for)), engine.label());
         }
-        let others: Vec<String> = engines.iter().filter(|engine| engine.selected_for.is_empty()).map(|engine| format!("{} {}", engine.name, engine.version)).collect();
+        let others: Vec<String> = engines.iter().filter(|engine| engine.selected_for.is_empty()).map(Engine::label).collect();
         if !others.is_empty() {
             row("Other engines installed", others.join(", "));
         }

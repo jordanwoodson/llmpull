@@ -144,9 +144,12 @@ pub(crate) fn build_from(option: &RepoOption, hw: &Hardware, entry: Option<&str>
         .find(|params| !params.is_empty())
         .unwrap_or_default();
     build.size_bytes = option.size_bytes;
-    build.fit = fit_from(&option.fit, option.size_bytes, hw);
+    build.fit = fit::for_format(build.format, fit_from(&option.fit, option.size_bytes, hw), hw);
     build.recommended = option.recommended;
     build.command = command_for(&option.identifier, &build.quant, option.format, entry);
+    if build.fit.verdict == Fit::Unsupported {
+        build.note = fit::NEEDS_A_MAC.into();
+    }
     build
 }
 
